@@ -17,7 +17,7 @@ esphome run      --device <ip|serial> rack-fancontrol.yaml  # build + upload + l
 esphome logs     --device <ip> rack-fancontrol.yaml    # stream logs via API
 ```
 
-- ESPHome 2026.3.x, framework `esp-idf`.
+- ESPHome 2026.12.x, framework `esp-idf` (ESP-IDF 6.1).
 - Device currently at `10.10.1.100` (xXx-IoT VLAN); serial fallback on `/dev/ttyACM0` @ 115200 when plugged in.
 - OTA port 3232, API port 6053, web UI port 80.
 
@@ -36,7 +36,7 @@ The MOSFET module is pre-built (resistors, flyback diode onboard). ESP powered f
 
 - **I²C at 100 kHz, not the 50 kHz default.** At 50 kHz the cheap INA219 breakout didn't ACK; at 100 kHz it does. Don't lower this.
 - **Fan 2 PWM at 100 Hz.** 2-pin BLDC fans can't speed-control at 25 kHz supply chopping — they only cut through on/off. Low-frequency PWM lets the motor inductance average the pulses. Audible hum is the tradeoff. A smoothing electrolytic (47–100 µF across the fan) is the silent upgrade.
-- **`on_boot` sets both fans to 100 %.** Fail-safe so the rack doesn't cook if PID or WiFi or SNMP are slow to come up. PID in COOL mode takes over and writes over this.
+- **`on_boot` sets both fans to 50 %.** Moderate baseline so the rack doesn't cook if PID or WiFi or SNMP are slow to come up. Not 100 %: that cools the MikroTik too hard and causes overshoot once the PID takes over. PID in COOL mode writes over this as soon as the first SNMP reading arrives.
 - **EMA filter (α=0.2, poll 5 s) on the MikroTik temp.** RouterOS reports only whole-degree values — the `.11.0` OID's deciDegrees encoding is cosmetic (always ends in `0`). EMA smooths the quantization so the PID's D-term doesn't see step impulses.
 
 ## Custom SNMP component
