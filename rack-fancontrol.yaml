@@ -74,6 +74,12 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  # true, solange rack_max_temp nach einer blinden Phase noch zurückgehalten
+  # wird (Freigabe-Verzögerung, siehe rack_max_temp). Nur für die Statuszeile.
+  - id: rack_temp_settling
+    type: bool
+    restore_value: false
+    initial_value: 'false'
 
 button:
   - platform: template
@@ -192,8 +198,12 @@ text_sensor:
       // Gleiche Bedingung wie der Failsafe-Watchdog (interval unten): blind
       // und entweder im Regelbetrieb oder seit dem Boot nie scharf geschaltet.
       if (isnan(id(rack_max_temp).state) &&
-          (id(rack_cooling).mode != climate::CLIMATE_MODE_OFF || !id(auto_cool_started)))
+          (id(rack_cooling).mode != climate::CLIMATE_MODE_OFF || !id(auto_cool_started))) {
+        // Daten kommen wieder, rack_max_temp wird nur noch zurückgehalten.
+        if (id(rack_temp_settling))
+          return std::string("Anlauf: Temp-Daten kommen – Notlauf 50%");
         return std::string("STÖRUNG: keine Temp-Daten – Notlauf 50%");
+      }
       if (id(rack_cooling).mode == climate::CLIMATE_MODE_OFF)
         return std::string("Manuell – Regelung aus");
       return std::string("OK – PID regelt");
@@ -362,7 +372,36 @@ sensor:
       for (float v : vals) {
         if (!isnan(v) && v > m) m = v;
       }
-      if (m < -900.0f) return NAN;
+      // Freigabe-Verzögerung: nach einer blinden Phase (Boot, SNMP-Ausfall)
+      // kommen die Sensoren nacheinander zurück (jeder pollt alle 60 s). Ohne
+      // Verzögerung springt das Maximum, sobald ein heißerer Sensor dazukommt
+      // (z. B. CPU 47 -> SFP 55 °C in einem 15-s-Schritt), und der D-Anteil
+      // (kd=10) jagt die Lüfter für ~3 min hoch. Deshalb erst freigeben, wenn
+      // seit dem ersten gültigen Wert ein voller Poll-Zyklus vergangen ist.
+      // Bis dahin NaN -> der 50%-Failsafe bleibt aktiv.
+      static bool released = false;
+      static bool waiting = false;
+      static uint32_t first_valid_ms = 0;
+      const uint32_t SETTLE_MS = 70000;  // > 60 s Poll; greift beim 75-s-Tick
+      if (m < -900.0f) {
+        released = false;
+        waiting = false;
+        id(rack_temp_settling) = false;
+        return NAN;
+      }
+      if (!released) {
+        if (!waiting) {
+          waiting = true;
+          first_valid_ms = millis();
+        }
+        if (millis() - first_valid_ms < SETTLE_MS) {
+          id(rack_temp_settling) = true;
+          return NAN;
+        }
+        released = true;
+        waiting = false;
+        id(rack_temp_settling) = false;
+      }
       return m;
 
   - platform: ina219
