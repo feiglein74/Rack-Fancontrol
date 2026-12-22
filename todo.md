@@ -49,3 +49,20 @@ rotes X bei Störung ist ohne fragiles Custom-CSS nicht machbar. Das Rot lebt in
 Home Assistant (`device_class: problem`); lokal ist die Textzeile "Kühlung Status"
 der Melder. **Bewusst so belassen** — nur hier notiert, damit es nicht nochmal
 aufgemacht wird.
+
+## 4. Sprung in `rack_max_temp` beim Wegfall eines einzelnen Sensors
+
+Die Freigabe-Verzögerung (Commit 51e9e28) fängt nur das Zurückkommen nach einer
+komplett blinden Phase ab. Fällt ein einzelner Sensor weg, während die anderen
+weiterlaufen, springt das Maximum weiterhin:
+
+- **Auslöser:** SFP-Modul gezogen, oder Beginn eines SNMP-Ausfalls, wenn die
+  180-s-Timeouts der Sensoren nicht im selben 15-s-Schritt ablaufen.
+- **Wirkung:** Das Maximum fällt sprunghaft (z. B. SFP 55 -> CPU 47 °C). Der
+  D-Anteil (kd=10, Mittelung über 12 Werte = 180 s) bremst die Kühlung dann für
+  bis zu ~3 min. Kommt der Sensor wieder, springt es nach oben und die Lüfter
+  schießen hoch.
+- **Ideen:** Änderungsrate von `rack_max_temp` begrenzen (Slew-Limit pro
+  15-s-Schritt), oder beim Quellenwechsel kurz den letzten Wert halten. `kd`
+  senken würde es auch mildern, ändert aber das Regelverhalten im Normalbetrieb.
+- Status: offen, nur hergeleitet -- am Gerät noch nicht beobachtet.
