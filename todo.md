@@ -21,16 +21,24 @@ Schwellwert regeln statt blind 50 %.
   z. B. 35 °C").
 - Status: wartet auf Hardware ("muss erst gefunden werden").
 
-## 2. Edge Case "SNMP schon beim Boot tot"
+## 2. Edge Case "SNMP schon beim Boot tot" — umgesetzt, Gerätetest offen
 
-Wenn SNMP bereits beim Start nicht erreichbar ist, bekommt der Sensor nie einen
-gültigen Wert → der Auto-Arm (`on_value` → `climate.mode = COOL`) feuert nie →
-climate bleibt auf OFF → der 50 %-Interval-Watchdog greift NICHT (Bedingung
-`mode != OFF`). Es hält dann nur die `on_boot`-50 % — zufällig dieselbe Zahl,
-aber nicht der aktive Failsafe.
+War: Ist SNMP schon beim Start tot, feuert der Auto-Arm nie, climate bleibt ggf.
+auf OFF und der 50 %-Watchdog griff nicht (Bedingung `mode != OFF`).
 
-- Fix-Idee: Watchdog-Bedingung um "nie gearmt & blind" erweitern, via dem
-  bestehenden `auto_cool_started`-Flag.
+Umgesetzt in `rack-fancontrol.yaml`:
+
+- Watchdog greift jetzt auch im OFF-Modus, solange `auto_cool_started` noch
+  false ist ("nie gearmt & blind").
+- `auto_cool_started` wird beim ersten gültigen (nicht-NaN) Wert gesetzt,
+  unabhängig vom climate-Modus.
+- "Kühlung Status" meldet in dem Fall STÖRUNG statt "Manuell".
+
+Nebenwirkung: Ist SNMP seit dem Boot tot, lässt sich nicht manuell übersteuern —
+der Watchdog schreibt alle 10 s wieder 50 %.
+
+- Offen: am Gerät testen (falsche MikroTik-IP setzen, neu starten, prüfen dass
+  Status = STÖRUNG und Lüfter auf 50 % bleiben).
 
 ## 3. Rotes X im lokalen Web-UI — verworfen
 

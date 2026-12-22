@@ -189,10 +189,13 @@ text_sensor:
     icon: "mdi:heat-wave"
     update_interval: 5s
     lambda: |-
+      // Gleiche Bedingung wie der Failsafe-Watchdog (interval unten): blind
+      // und entweder im Regelbetrieb oder seit dem Boot nie scharf geschaltet.
+      if (isnan(id(rack_max_temp).state) &&
+          (id(rack_cooling).mode != climate::CLIMATE_MODE_OFF || !id(auto_cool_started)))
+        return std::string("STÖRUNG: keine Temp-Daten – Notlauf 50%");
       if (id(rack_cooling).mode == climate::CLIMATE_MODE_OFF)
         return std::string("Manuell – Regelung aus");
-      if (isnan(id(rack_max_temp).state))
-        return std::string("STÖRUNG: keine Temp-Daten – Notlauf 50%");
       return std::string("OK – PID regelt");
 
 text:
@@ -254,15 +257,23 @@ sensor:
     # starts with real data instead of an overshoot-inducing 100% blast.
     # One-shot via auto_cool_started flag (non-persistent) so the user
     # can later switch climate to OFF manually without being re-armed.
+    # The flag means "a valid sample has arrived since boot": it is set on
+    # the first non-NaN value whatever the climate mode is (the mode may
+    # have been restored as COOL), and never by the NaN from the timeout
+    # filter. The failsafe watchdog below relies on that meaning.
     on_value:
       then:
         - if:
             condition:
-              lambda: "return !id(auto_cool_started) && id(rack_cooling).mode == climate::CLIMATE_MODE_OFF;"
+              lambda: "return !id(auto_cool_started) && !isnan(x);"
             then:
-              - climate.control:
-                  id: rack_cooling
-                  mode: COOL
+              - if:
+                  condition:
+                    lambda: "return id(rack_cooling).mode == climate::CLIMATE_MODE_OFF;"
+                  then:
+                    - climate.control:
+                        id: rack_cooling
+                        mode: COOL
               - lambda: "id(auto_cool_started) = true;"
 
   # SFP+ module temperatures via RouterOS DDM (mtxrOptical)
@@ -526,13 +537,19 @@ interval:
   # manuellen OFF-Modus sind: beide Lüfter auf festen 50%-Boden -- verhindert
   # das Runter-Coasten, ohne Dauerlärm. Bei SNMP-Recovery hört das auf und der
   # PID übernimmt beim nächsten Regelzyklus wieder.
+  # Sonderfall "SNMP schon beim Boot tot": dann kommt nie ein gültiger Wert,
+  # der Auto-Arm feuert nie und climate bleibt ggf. auf OFF. Das ist kein
+  # bewusstes Manuell -- solange auto_cool_started noch false ist, greift der
+  # Failsafe deshalb auch im OFF-Modus. Manuelles OFF wird erst respektiert,
+  # nachdem seit dem Boot mindestens ein gültiger Wert da war.
   - interval: 10s
     then:
       - if:
           condition:
             lambda: |-
               return isnan(id(rack_max_temp).state) &&
-                     id(rack_cooling).mode != climate::CLIMATE_MODE_OFF;
+                     (id(rack_cooling).mode != climate::CLIMATE_MODE_OFF ||
+                      !id(auto_cool_started));
           then:
             - fan.turn_on: {id: fan1, speed: 50}
             - fan.turn_on: {id: fan2, speed: 50}
