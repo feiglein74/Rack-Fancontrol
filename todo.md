@@ -21,7 +21,7 @@ Schwellwert regeln statt blind 50 %.
   z. B. 35 °C").
 - Status: wartet auf Hardware ("muss erst gefunden werden").
 
-## 2. Edge Case "SNMP schon beim Boot tot" — umgesetzt, Gerätetest offen
+## 2. Edge Case "SNMP schon beim Boot tot" — erledigt
 
 War: Ist SNMP schon beim Start tot, feuert der Auto-Arm nie, climate bleibt ggf.
 auf OFF und der 50 %-Watchdog griff nicht (Bedingung `mode != OFF`).
@@ -37,8 +37,10 @@ Umgesetzt in `rack-fancontrol.yaml`:
 Nebenwirkung: Ist SNMP seit dem Boot tot, lässt sich nicht manuell übersteuern —
 der Watchdog schreibt alle 10 s wieder 50 %.
 
-- Offen: am Gerät testen (falsche MikroTik-IP setzen, neu starten, prüfen dass
-  Status = STÖRUNG und Lüfter auf 50 % bleiben).
+Am Gerät getestet (22.12.2026, Commit 50a2aef): tote MikroTik-IP + climate OFF,
+Neustart -> Status = STÖRUNG, beide Lüfter 50 %; von Hand ausgeschalteter Lüfter
+stand nach max. 13 s wieder auf 50 %. Nach Zurücksetzen der IP schaltete climate
+von selbst auf COOL.
 
 ## 3. Rotes X im lokalen Web-UI — verworfen
 
