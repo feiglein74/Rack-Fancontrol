@@ -50,19 +50,22 @@ Home Assistant (`device_class: problem`); lokal ist die Textzeile "Kühlung Stat
 der Melder. **Bewusst so belassen** — nur hier notiert, damit es nicht nochmal
 aufgemacht wird.
 
-## 4. Sprung in `rack_max_temp` beim Wegfall eines einzelnen Sensors
+## 4. Sprung in `rack_max_temp` beim Wegfall eines einzelnen Sensors — umgesetzt
 
-Die Freigabe-Verzögerung (Commit 51e9e28) fängt nur das Zurückkommen nach einer
-komplett blinden Phase ab. Fällt ein einzelner Sensor weg, während die anderen
-weiterlaufen, springt das Maximum weiterhin:
+War: Fällt ein einzelner Sensor weg oder kommt einer dazu (SFP-Modul gezogen,
+gestaffelte Timeouts beim Ausfallbeginn), springt das Maximum, und der D-Anteil
+(kd=10) bremst die Kühlung bzw. jagt die Lüfter für ~3 min hoch.
 
-- **Auslöser:** SFP-Modul gezogen, oder Beginn eines SNMP-Ausfalls, wenn die
-  180-s-Timeouts der Sensoren nicht im selben 15-s-Schritt ablaufen.
-- **Wirkung:** Das Maximum fällt sprunghaft (z. B. SFP 55 -> CPU 47 °C). Der
-  D-Anteil (kd=10, Mittelung über 12 Werte = 180 s) bremst die Kühlung dann für
-  bis zu ~3 min. Kommt der Sensor wieder, springt es nach oben und die Lüfter
-  schießen hoch.
-- **Ideen:** Änderungsrate von `rack_max_temp` begrenzen (Slew-Limit pro
-  15-s-Schritt), oder beim Quellenwechsel kurz den letzten Wert halten. `kd`
-  senken würde es auch mildern, ändert aber das Regelverhalten im Normalbetrieb.
-- Status: offen, nur hergeleitet -- am Gerät noch nicht beobachtet.
+Umgesetzt in `rack-fancontrol.yaml` (statt des zuerst notierten Slew-Limits, das
+den Stoß nur über Minuten verteilt hätte): Ändert sich die Menge der gültigen
+Sensoren UND springt das Maximum dadurch um mehr als 1 °C, wird `rack_max_temp`
+erneut 70 s zurückgehalten (NaN -> 50 %-Notlauf, Status "Anlauf"). Jeder weitere
+Wechsel in der Wartezeit startet die Uhr neu.
+
+Am Gerät getestet (22.12.2026) mit einer Test-Firmware, die beide SFP-Sensoren
+per Button auf NaN setzt: Rückhalt griff im nächsten 15-s-Schritt, Freigabe ~70 s
+nach Rückkehr der Sensoren, Lüfter danach ruhig.
+
+- Offen: Die Sensoren kamen im Test nach ~20 s von selbst zurück. Ein dauerhafter
+  Wegfall (Freigabe auf dem niedrigeren Wert) und die tatsächliche Dämpfung des
+  D-Anteils bei einem echten Sprung sind nicht gemessen.

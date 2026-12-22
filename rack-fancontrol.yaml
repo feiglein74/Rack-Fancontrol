@@ -369,8 +369,14 @@ sensor:
         id(sfp2_temp).state,
       };
       float m = -1000.0f;
+      uint8_t mask = 0;  // welche Sensoren gerade gültig sind (Bit je Sensor)
+      uint8_t bit = 1;
       for (float v : vals) {
-        if (!isnan(v) && v > m) m = v;
+        if (!isnan(v)) {
+          mask |= bit;
+          if (v > m) m = v;
+        }
+        bit <<= 1;
       }
       // Freigabe-Verzögerung: nach einer blinden Phase (Boot, SNMP-Ausfall)
       // kommen die Sensoren nacheinander zurück (jeder pollt alle 60 s). Ohne
@@ -379,22 +385,38 @@ sensor:
       // (kd=10) jagt die Lüfter für ~3 min hoch. Deshalb erst freigeben, wenn
       // seit dem ersten gültigen Wert ein voller Poll-Zyklus vergangen ist.
       // Bis dahin NaN -> der 50%-Failsafe bleibt aktiv.
+      //
+      // Dasselbe beim Sensorwechsel im Betrieb: fällt ein Sensor weg oder
+      // kommt einer dazu UND springt das Maximum dadurch um mehr als
+      // JUMP_C, wird erneut zurückgehalten. Wirkt, weil der PID während NaN
+      // nicht rechnet und den Sprung danach auf die ganze Pause bezieht
+      // statt auf 15 s. Jeder weitere Wechsel während der Wartezeit startet
+      // die Uhr neu (Freigabe 70 s nach dem letzten Wechsel).
       static bool released = false;
       static bool waiting = false;
-      static uint32_t first_valid_ms = 0;
+      static uint32_t hold_start_ms = 0;
+      static uint8_t last_mask = 0;
+      static float last_m = NAN;
       const uint32_t SETTLE_MS = 70000;  // > 60 s Poll; greift beim 75-s-Tick
-      if (m < -900.0f) {
+      const float JUMP_C = 1.0f;         // normale Schritte liegen darunter
+      if (mask == 0) {
         released = false;
         waiting = false;
+        last_mask = 0;
         id(rack_temp_settling) = false;
         return NAN;
       }
+      if (released && mask != last_mask && fabsf(m - last_m) > JUMP_C) {
+        released = false;
+        waiting = false;
+      }
       if (!released) {
-        if (!waiting) {
+        if (!waiting || mask != last_mask) {
           waiting = true;
-          first_valid_ms = millis();
+          hold_start_ms = millis();
         }
-        if (millis() - first_valid_ms < SETTLE_MS) {
+        last_mask = mask;
+        if (millis() - hold_start_ms < SETTLE_MS) {
           id(rack_temp_settling) = true;
           return NAN;
         }
@@ -402,6 +424,8 @@ sensor:
         waiting = false;
         id(rack_temp_settling) = false;
       }
+      last_mask = mask;
+      last_m = m;
       return m;
 
   - platform: ina219
